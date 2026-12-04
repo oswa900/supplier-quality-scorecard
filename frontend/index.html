@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Supplier Quality Scorecard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div>
+        <h1 class="brand-title">Supplier Quality Scorecard</h1>
+        <p class="brand-sub">IQC Receiving Inspection · SQLite Backend</p>
+      </div>
+      <div class="topbar-actions">
+        <a id="export-btn" class="btn-export" href="/api/export" download>Export CSV</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="filters-bar" aria-label="Scorecard filters">
+      <div class="filter-group">
+        <label for="start-date">From</label>
+        <input type="date" id="start-date" />
+      </div>
+      <div class="filter-group">
+        <label for="end-date">To</label>
+        <input type="date" id="end-date" />
+      </div>
+      <div class="filter-group">
+        <label for="commodity-select">Commodity</label>
+        <select id="commodity-select">
+          <option value="All">All Commodities</option>
+        </select>
+      </div>
+      <div class="filter-group">
+        <label for="region-select">Region</label>
+        <select id="region-select">
+          <option value="All">All Regions</option>
+        </select>
+      </div>
+      <button id="reset-btn" class="btn-secondary" type="button">Reset</button>
+    </section>
+
+    <section class="kpi-strip" aria-label="Key Performance Indicators">
+      <article class="kpi-block">
+        <span class="kpi-label">Overall PPM</span>
+        <span class="kpi-value" id="kpi-ppm">—</span>
+        <span class="kpi-note">Target &le; 2,500</span>
+      </article>
+      <article class="kpi-block">
+        <span class="kpi-label">On-Time Delivery</span>
+        <span class="kpi-value" id="kpi-otd">—</span>
+        <span class="kpi-note">Target &ge; 92.0%</span>
+      </article>
+      <article class="kpi-block">
+        <span class="kpi-label">Lot Acceptance</span>
+        <span class="kpi-value" id="kpi-lar">—</span>
+        <span class="kpi-note">Zero-defect lots</span>
+      </article>
+      <article class="kpi-block">
+        <span class="kpi-label">Lots Inspected</span>
+        <span class="kpi-value" id="kpi-lots">—</span>
+        <span class="kpi-note">Receiving volume</span>
+      </article>
+      <article class="kpi-block">
+        <span class="kpi-label">Open SCARs</span>
+        <span class="kpi-value" id="kpi-scars">—</span>
+        <span class="kpi-note">Pending closure</span>
+      </article>
+    </section>
+
+    <section class="charts-grid-primary">
+      <article class="panel">
+        <div class="panel-header">
+          <h2>Supplier Composite Score &amp; Grade</h2>
+          <span class="panel-meta">50% PPM · 30% OTD · 20% LAR</span>
+        </div>
+        <div class="chart-wrap">
+          <canvas id="scoreChart"></canvas>
+        </div>
+      </article>
+
+      <article class="panel">
+        <div class="panel-header">
+          <h2>Quality (PPM) vs. Delivery (OTD %)</h2>
+          <span class="panel-meta">Bubble size = lot volume</span>
+        </div>
+        <div class="chart-wrap">
+          <canvas id="quadChart"></canvas>
+        </div>
+      </article>
+    </section>
+
+    <section class="charts-grid-secondary">
+      <article class="panel">
+        <div class="panel-header">
+          <h2>Defect Pareto Analysis</h2>
+          <span class="panel-meta">Defective units &amp; cumulative %</span>
+        </div>
+        <div class="chart-wrap">
+          <canvas id="paretoChart"></canvas>
+        </div>
+      </article>
+
+      <article class="panel">
+        <div class="panel-header">
+          <h2>Monthly PPM &amp; OTD % Trend</h2>
+          <span class="panel-meta">Chronological performance</span>
+        </div>
+        <div class="chart-wrap">
+          <canvas id="trendChart"></canvas>
+        </div>
+      </article>
+    </section>
+
+    <section class="panel table-panel">
+      <div class="panel-header">
+        <h2>Supplier Scorecard Summary</h2>
+        <span class="panel-meta" id="table-count">0 suppliers</span>
+      </div>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Supplier</th>
+              <th>Commodity</th>
+              <th>Region</th>
+              <th class="num">Lots</th>
+              <th class="num">PPM</th>
+              <th class="num">OTD %</th>
+              <th class="num">LAR %</th>
+              <th class="num">Rejected</th>
+              <th class="num">Open SCARs</th>
+              <th class="num">Score</th>
+              <th>Grade</th>
+            </tr>
+          </thead>
+          <tbody id="scorecard-body"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
