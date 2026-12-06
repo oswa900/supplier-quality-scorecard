@@ -12,6 +12,8 @@ Chart.defaults.font.family = "'IBM Plex Sans', system-ui, sans-serif";
 Chart.defaults.font.size = 11;
 
 let charts = {};
+let staticLots = null;
+let currentScorecard = [];
 
 function getFilterParams() {
   const params = new URLSearchParams();
@@ -26,8 +28,157 @@ function getFilterParams() {
   return params;
 }
 
+function computeStaticData(lots, params) {
+  const start = params.get("start_date");
+  const end = params.get("end_date");
+  const commodity = params.get("commodity");
+  const region = params.get("region");
+
+  const filtered = lots.filter((row) => {
+    if (start && row.receipt_date < start) return false;
+    if (end && row.receipt_date > end) return false;
+    if (commodity && commodity !== "All" && row.commodity !== commodity) return false;
+    if (region && region !== "All" && row.region !== region) return false;
+    return true;
+  });
+
+  if (!filtered.length) {
+    return {
+      kpis: { ppm: 0, otd_pct: 0, lar_pct: 0, total_lots: 0, open_scars: 0 },
+      scorecard: [],
+      pareto: [],
+      trends: [],
+    };
+  }
+
+  let totalInspected = 0;
+  let totalDefective = 0;
+  let onTimeCount = 0;
+  let acceptedCount = 0;
+  let openScars = 0;
+
+  const bySupplier = new Map();
+  const byDefect = new Map();
+  const byMonth = new Map();
+
+  for (const r of filtered) {
+    totalInspected += r.inspected_qty;
+    totalDefective += r.defective_qty;
+    const onTime = r.actual_delivery_date <= r.promised_date ? 1 : 0;
+    const accepted = r.lot_status === "Accepted" ? 1 : 0;
+    const rejected = r.lot_status === "Rejected" ? 1 : 0;
+    const openScar = r.scar_status === "Open" ? 1 : 0;
+
+    onTimeCount += onTime;
+    acceptedCount += accepted;
+    openScars += openScar;
+
+    if (!bySupplier.has(r.supplier_id)) {
+      bySupplier.set(r.supplier_id, {
+        supplier_id: r.supplier_id,
+        supplier_name: r.supplier_name,
+        commodity: r.commodity,
+        region: r.region,
+        total_lots: 0,
+        total_lot_qty: 0,
+        total_inspected_qty: 0,
+        total_defective_qty: 0,
+        on_time_lots: 0,
+        accepted_lots: 0,
+        rejected_lots: 0,
+        open_scars: 0,
+      });
+    }
+    const s = bySupplier.get(r.supplier_id);
+    s.total_lots += 1;
+    s.total_lot_qty += r.lot_qty;
+    s.total_inspected_qty += r.inspected_qty;
+    s.total_defective_qty += r.defective_qty;
+    s.on_time_lots += onTime;
+    s.accepted_lots += accepted;
+    s.rejected_lots += rejected;
+    s.open_scars += openScar;
+
+    if (r.defect_type && r.defect_type !== "None") {
+      byDefect.set(r.defect_type, (byDefect.get(r.defect_type) || 0) + r.defective_qty);
+    }
+
+    const month = r.receipt_date.slice(0, 7);
+    if (!byMonth.has(month)) {
+      byMonth.set(month, { month, total_lots: 0, inspected: 0, defective: 0, on_time: 0 });
+    }
+    const m = byMonth.get(month);
+    m.total_lots += 1;
+    m.inspected += r.inspected_qty;
+    m.defective += r.defective_qty;
+    m.on_time += onTime;
+  }
+
+  const scorecard = Array.from(bySupplier.values())
+    .map((s) => {
+      const ppm = s.total_inspected_qty ? Math.round(((s.total_defective_qty / s.total_inspected_qty) * 1_000_000) * 100) / 100 : 0;
+      const otd_pct = Math.round((s.on_time_lots / s.total_lots) * 10000) / 100;
+      const lar_pct = Math.round((s.accepted_lots / s.total_lots) * 10000) / 100;
+      const ppmScore = Math.max(0, 100 - ppm / 100);
+      const composite_score = Math.round((0.5 * ppmScore + 0.3 * otd_pct + 0.2 * lar_pct) * 100) / 100;
+      const grade = composite_score >= 90 ? "A" : composite_score >= 75 ? "B" : "C";
+      return { ...s, ppm, otd_pct, lar_pct, composite_score, grade };
+    })
+    .sort((a, b) => b.composite_score - a.composite_score);
+
+  const totalDefectUnits = Array.from(byDefect.values()).reduce((a, b) => a + b, 0);
+  let cum = 0;
+  const pareto = Array.from(byDefect.entries())
+    .sort((a, b) => b[1] - a[1])
+    .map(([defect_type, defective_qty]) => {
+      const pct_share = totalDefectUnits ? (defective_qty / totalDefectUnits) * 100 : 0;
+      cum += pct_share;
+      return {
+        defect_type,
+        defective_qty,
+        pct_share: Math.round(pct_share * 100) / 100,
+        cum_pct: Math.round(cum * 100) / 100,
+      };
+    });
+
+  const trends = Array.from(byMonth.values())
+    .sort((a, b) => a.month.localeCompare(b.month))
+    .map((m) => ({
+      month: m.month,
+      ppm: m.inspected ? Math.round(((m.defective / m.inspected) * 1_000_000) * 100) / 100 : 0,
+      otd_pct: Math.round((m.on_time / m.total_lots) * 10000) / 100,
+      total_lots: m.total_lots,
+    }));
+
+  return {
+    kpis: {
+      ppm: totalInspected ? Math.round(((totalDefective / totalInspected) * 1_000_000) * 10) / 10 : 0,
+      otd_pct: Math.round((onTimeCount / filtered.length) * 1000) / 10,
+      lar_pct: Math.round((acceptedCount / filtered.length) * 1000) / 10,
+      total_lots: filtered.length,
+      open_scars: openScars,
+    },
+    scorecard,
+    pareto,
+    trends,
+  };
+}
+
 function updateExportLink(params) {
-  document.getElementById("export-btn").href = `/api/export?${params.toString()}`;
+  const btn = document.getElementById("export-btn");
+  if (!staticLots) {
+    btn.href = `/api/export?${params.toString()}`;
+    return;
+  }
+  if (!currentScorecard.length) return;
+  const headers = Object.keys(currentScorecard[0]);
+  const csv = [
+    headers.join(","),
+    ...currentScorecard.map((row) => headers.map((h) => JSON.stringify(row[h] ?? "")).join(",")),
+  ].join("\n");
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  btn.href = URL.createObjectURL(blob);
+  btn.download = "supplier_quality_scorecard.csv";
 }
 
 function renderKPIs(kpis) {
@@ -50,8 +201,7 @@ function destroyChart(key) {
 function renderScoreChart(scorecard) {
   destroyChart("score");
   const sorted = [...scorecard].sort((a, b) => a.composite_score - b.composite_score);
-  const ctx = document.getElementById("scoreChart");
-  charts.score = new Chart(ctx, {
+  charts.score = new Chart(document.getElementById("scoreChart"), {
     type: "bar",
     data: {
       labels: sorted.map((s) => s.supplier_name),
@@ -79,7 +229,6 @@ function renderScoreChart(scorecard) {
 
 function renderQuadChart(scorecard) {
   destroyChart("quad");
-  const ctx = document.getElementById("quadChart");
   const datasets = ["A", "B", "C"].map((grade) => ({
     label: `Grade ${grade}`,
     data: scorecard
@@ -93,7 +242,7 @@ function renderQuadChart(scorecard) {
     backgroundColor: GRADE_COLORS[grade],
   }));
 
-  charts.quad = new Chart(ctx, {
+  charts.quad = new Chart(document.getElementById("quadChart"), {
     type: "bubble",
     data: { datasets },
     options: {
@@ -116,8 +265,7 @@ function renderQuadChart(scorecard) {
 
 function renderParetoChart(pareto) {
   destroyChart("pareto");
-  const ctx = document.getElementById("paretoChart");
-  charts.pareto = new Chart(ctx, {
+  charts.pareto = new Chart(document.getElementById("paretoChart"), {
     data: {
       labels: pareto.map((p) => p.defect_type),
       datasets: [
@@ -154,8 +302,7 @@ function renderParetoChart(pareto) {
 
 function renderTrendChart(trends) {
   destroyChart("trend");
-  const ctx = document.getElementById("trendChart");
-  charts.trend = new Chart(ctx, {
+  charts.trend = new Chart(document.getElementById("trendChart"), {
     data: {
       labels: trends.map((t) => t.month),
       datasets: [
@@ -217,9 +364,15 @@ function renderTable(scorecard) {
 
 async function loadScorecard() {
   const params = getFilterParams();
+  let data;
+  if (staticLots) {
+    data = computeStaticData(staticLots, params);
+  } else {
+    const res = await fetch(`/api/scorecard?${params.toString()}`);
+    data = await res.json();
+  }
+  currentScorecard = data.scorecard;
   updateExportLink(params);
-  const res = await fetch(`/api/scorecard?${params.toString()}`);
-  const data = await res.json();
   renderKPIs(data.kpis);
   renderScoreChart(data.scorecard);
   renderQuadChart(data.scorecard);
@@ -229,8 +382,22 @@ async function loadScorecard() {
 }
 
 async function init() {
-  const res = await fetch("/api/filters");
-  const filters = await res.json();
+  let filters;
+  try {
+    const res = await fetch("/api/filters");
+    if (!res.ok) throw new Error("API unavailable");
+    filters = await res.json();
+  } catch {
+    const res = await fetch("./data/lots.json");
+    staticLots = await res.json();
+    const dates = staticLots.map((r) => r.receipt_date).sort();
+    filters = {
+      min_date: dates[0],
+      max_date: dates[dates.length - 1],
+      commodities: [...new Set(staticLots.map((r) => r.commodity))].sort(),
+      regions: [...new Set(staticLots.map((r) => r.region))].sort(),
+    };
+  }
 
   const startEl = document.getElementById("start-date");
   const endEl = document.getElementById("end-date");

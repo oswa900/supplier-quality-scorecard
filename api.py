@@ -21,7 +21,6 @@ from src.scorecard_pipeline import (
 FRONTEND_DIR = Path(__file__).resolve().parent / "frontend"
 
 app = FastAPI(title="Supplier Quality Scorecard API")
-app.mount("/static", StaticFiles(directory=FRONTEND_DIR), name="static")
 
 
 def _get_filtered_lots(
@@ -124,3 +123,6 @@ def export_csv(
         media_type="text/csv",
         headers={"Content-Disposition": "attachment; filename=supplier_quality_scorecard.csv"},
     )
+
+
+app.mount("/", StaticFiles(directory=FRONTEND_DIR, html=True), name="frontend")
