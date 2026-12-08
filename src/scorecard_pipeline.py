@@ -90,28 +90,29 @@ def calculate_supplier_scorecard_sql(db_path: Path = DB_PATH) -> pd.DataFrame:
     return df.sort_values("composite_score", ascending=False).reset_index(drop=True)
 
 
+SCORECARD_COLUMNS = [
+    "supplier_id",
+    "supplier_name",
+    "commodity",
+    "region",
+    "total_lots",
+    "total_lot_qty",
+    "total_inspected_qty",
+    "total_defective_qty",
+    "ppm",
+    "otd_pct",
+    "lar_pct",
+    "rejected_lots",
+    "open_scars",
+    "composite_score",
+    "grade",
+]
+
+
 def calculate_supplier_scorecard_pandas(df: pd.DataFrame) -> pd.DataFrame:
     """Compute supplier KPIs in pandas for cross-verification against SQL."""
     if df.empty:
-        return pd.DataFrame(
-            columns=[
-                "supplier_id",
-                "supplier_name",
-                "commodity",
-                "region",
-                "total_lots",
-                "total_lot_qty",
-                "total_inspected_qty",
-                "total_defective_qty",
-                "ppm",
-                "otd_pct",
-                "lar_pct",
-                "rejected_lots",
-                "open_scars",
-                "composite_score",
-                "grade",
-            ]
-        )
+        return pd.DataFrame(columns=SCORECARD_COLUMNS)
 
     work = df.copy()
     work["is_on_time"] = (work["actual_delivery_date"] <= work["promised_date"]).astype(float) * 100.0
@@ -145,7 +146,8 @@ def calculate_supplier_scorecard_pandas(df: pd.DataFrame) -> pd.DataFrame:
         for row in grouped.itertuples(index=False)
     ]
     grouped["grade"] = grouped["composite_score"].map(_score_to_grade)
-    return grouped.sort_values("composite_score", ascending=False).reset_index(drop=True)
+    # Same column order as the SQL query, so both results can be compared directly.
+    return grouped[SCORECARD_COLUMNS].sort_values("composite_score", ascending=False).reset_index(drop=True)
 
 
 def calculate_defect_pareto(df: pd.DataFrame) -> pd.DataFrame:
