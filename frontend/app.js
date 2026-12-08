@@ -390,6 +390,8 @@ async function init() {
   } catch {
     const res = await fetch("./data/lots.json");
     staticLots = await res.json();
+    // Without the API the KPIs are computed in the browser from a JSON snapshot.
+    document.getElementById("data-source").textContent = "Static snapshot (no backend)";
     const dates = staticLots.map((r) => r.receipt_date).sort();
     filters = {
       min_date: dates[0],
