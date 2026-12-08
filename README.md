@@ -1,5 +1,7 @@
 # Supplier Quality Scorecard
 
+[![CI](https://github.com/oswa900/supplier-quality-scorecard/actions/workflows/ci.yml/badge.svg)](https://github.com/oswa900/supplier-quality-scorecard/actions/workflows/ci.yml) [![Pages](https://github.com/oswa900/supplier-quality-scorecard/actions/workflows/pages.yml/badge.svg)](https://oswa900.github.io/supplier-quality-scorecard/)
+
 Incoming Quality Control (IQC) and supplier performance analytics pipeline and interactive dashboard built with **Python, SQLite, pandas, Streamlit, and Plotly**.
 
 Tracks **PPM (Parts Per Million)**, **On-Time Delivery (OTD %)**, **Lot Acceptance Rate (LAR %)**, **SCARs (Supplier Corrective Action Requests)**, and **Composite Supplier Grades (A / B / C)**. All KPIs are cross-verified between **SQL** and **pandas** in automated tests.
